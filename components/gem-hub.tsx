@@ -17,6 +17,96 @@ const COLORS = {
   white: "#FFFFFF",
 }
 
+// ─────────────────────────────────────────
+// P5 ANIMATION THEMES
+// ─────────────────────────────────────────
+interface P5Theme {
+  id: string
+  name: string
+  hueMin: number
+  hueMax: number
+  saturation: number
+  brightnessMin: number
+  brightnessMax: number
+  accent: string
+}
+
+const P5_THEMES: P5Theme[] = [
+  { id: "neon", name: "NEON", hueMin: 200, hueMax: 320, saturation: 100, brightnessMin: 60, brightnessMax: 100, accent: "#FF00FF" },
+  { id: "fire", name: "FIRE", hueMin: 0, hueMax: 60, saturation: 100, brightnessMin: 50, brightnessMax: 100, accent: "#FF4400" },
+  { id: "ice", name: "ICE", hueMin: 180, hueMax: 220, saturation: 80, brightnessMin: 40, brightnessMax: 100, accent: "#00CCFF" },
+  { id: "matrix", name: "MATRIX", hueMin: 100, hueMax: 140, saturation: 100, brightnessMin: 30, brightnessMax: 100, accent: "#00FF00" },
+  { id: "vaporwave", name: "VAPOR", hueMin: 260, hueMax: 340, saturation: 70, brightnessMin: 50, brightnessMax: 90, accent: "#FF71CE" },
+  { id: "gold", name: "GOLD", hueMin: 30, hueMax: 55, saturation: 90, brightnessMin: 40, brightnessMax: 100, accent: "#FFD700" },
+  { id: "ocean", name: "OCEAN", hueMin: 160, hueMax: 240, saturation: 85, brightnessMin: 30, brightnessMax: 95, accent: "#0088FF" },
+  { id: "blood", name: "BLOOD", hueMin: 340, hueMax: 380, saturation: 100, brightnessMin: 20, brightnessMax: 80, accent: "#CC0000" },
+]
+
+// Theme picker component
+function ThemePicker({
+  currentTheme,
+  onThemeChange,
+  accentColor,
+}: {
+  currentTheme: string
+  onThemeChange: (themeId: string) => void
+  accentColor: string
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className="flex items-center gap-2 px-3 py-2 transition-all cursor-pointer"
+        style={{
+          backgroundColor: COLORS.panel,
+          border: `2px solid ${accentColor}`,
+          color: accentColor,
+          fontSize: "8px",
+        }}
+      >
+        <span>PALETTE: {P5_THEMES.find((t) => t.id === currentTheme)?.name}</span>
+        <span style={{ transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}>▼</span>
+      </button>
+
+      {isOpen && (
+        <div
+          className="absolute top-full right-0 mt-1 z-50 grid grid-cols-2 gap-1 p-2"
+          style={{
+            backgroundColor: COLORS.panel,
+            border: `2px solid ${accentColor}`,
+            boxShadow: `0 0 12px ${accentColor}`,
+          }}
+        >
+          {P5_THEMES.map((theme) => (
+            <button
+              key={theme.id}
+              onClick={() => {
+                onThemeChange(theme.id)
+                setIsOpen(false)
+              }}
+              className="px-3 py-2 text-left transition-all cursor-pointer"
+              style={{
+                backgroundColor: currentTheme === theme.id ? theme.accent + "33" : "transparent",
+                border: `1px solid ${currentTheme === theme.id ? theme.accent : COLORS.dimtext}`,
+                color: theme.accent,
+                fontSize: "8px",
+              }}
+            >
+              <span
+                className="inline-block w-2 h-2 mr-2"
+                style={{ backgroundColor: theme.accent, boxShadow: `0 0 6px ${theme.accent}` }}
+              />
+              {theme.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // Pixel art gem icons as SVG
 function GemIcon({ type, color, size = 48 }: { type: string; color: string; size?: number }) {
   const pixelSize = size / 8
@@ -148,10 +238,14 @@ function SierpinskiViz({
   onBack,
   gemCount,
   onGemBurst,
+  theme,
+  onThemeChange,
 }: {
   onBack: () => void
   gemCount: number
   onGemBurst: (amount: number) => void
+  theme: P5Theme
+  onThemeChange: (themeId: string) => void
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const p5InstanceRef = useRef<p5Type | null>(null)
@@ -159,13 +253,21 @@ function SierpinskiViz({
   const [frameCount, setFrameCount] = useState(0)
   const [notification, setNotification] = useState<{ text: string; opacity: number } | null>(null)
   const depthRef = useRef(depth)
+  const themeRef = useRef(theme)
 
   const triangleCount = Math.pow(3, depth)
 
-  // Update ref when depth changes
+  // Update refs when depth/theme changes
   useEffect(() => {
     depthRef.current = depth
   }, [depth])
+
+  useEffect(() => {
+    themeRef.current = theme
+    if (p5InstanceRef.current) {
+      p5InstanceRef.current.redraw()
+    }
+  }, [theme])
 
   // Initialize p5.js sketch
   useEffect(() => {
@@ -199,8 +301,10 @@ function SierpinskiViz({
           n: number
         ) => {
           if (n === 0) {
-            const hue = p.map(a.y, 0, p.height, 200, 320)
-            p.fill(hue, 80, 95)
+            const t = themeRef.current
+            const hue = p.map(a.y, 0, p.height, t.hueMin, t.hueMax) % 360
+            const bri = p.map(a.y, 0, p.height, t.brightnessMin, t.brightnessMax)
+            p.fill(hue, t.saturation, bri)
             p.noStroke()
             p.triangle(a.x, a.y, b.x, b.y, c.x, c.y)
             return
@@ -276,10 +380,13 @@ function SierpinskiViz({
       {/* Title bar */}
       <div
         className="w-full px-4 py-3 flex justify-between items-center mt-12"
-        style={{ backgroundColor: COLORS.panel, borderBottom: `2px solid ${COLORS.cyan}` }}
+        style={{ backgroundColor: COLORS.panel, borderBottom: `2px solid ${theme.accent}` }}
       >
-        <span style={{ color: COLORS.cyan, fontSize: "10px" }}>{"◈ SIERPINSKI'S TRIANGLE"}</span>
-        <span style={{ color: COLORS.dimtext, fontSize: "8px" }}>{"↑↓ CHANGE DEPTH"}</span>
+        <span style={{ color: theme.accent, fontSize: "10px" }}>{"◈ SIERPINSKI'S TRIANGLE"}</span>
+        <div className="flex items-center gap-4">
+          <span style={{ color: COLORS.dimtext, fontSize: "8px" }}>{"↑↓ DEPTH"}</span>
+          <ThemePicker currentTheme={theme.id} onThemeChange={onThemeChange} accentColor={theme.accent} />
+        </div>
       </div>
 
       {/* Canvas container */}
@@ -288,8 +395,8 @@ function SierpinskiViz({
           <div
             ref={containerRef}
             style={{
-              border: `3px solid ${COLORS.cyan}`,
-              boxShadow: `0 0 12px ${COLORS.cyan}, inset 0 0 6px rgba(0, 255, 255, 0.1)`,
+              border: `3px solid ${theme.accent}`,
+              boxShadow: `0 0 12px ${theme.accent}, inset 0 0 6px ${theme.accent}22`,
             }}
           />
 
@@ -298,11 +405,11 @@ function SierpinskiViz({
             <div
               className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2"
               style={{
-                color: COLORS.cyan,
+                color: theme.accent,
                 fontSize: "12px",
                 backgroundColor: COLORS.panel,
-                border: `2px solid ${COLORS.cyan}`,
-                boxShadow: `0 0 20px ${COLORS.cyan}`,
+                border: `2px solid ${theme.accent}`,
+                boxShadow: `0 0 20px ${theme.accent}`,
                 opacity: notification.opacity,
                 transition: "opacity 0.03s linear",
               }}
@@ -317,7 +424,7 @@ function SierpinskiViz({
           className="mt-4 p-4 grid grid-cols-3 gap-8"
           style={{
             backgroundColor: COLORS.panel,
-            borderTop: `3px solid ${COLORS.cyan}`,
+            borderTop: `3px solid ${theme.accent}`,
           }}
         >
           <div className="text-center">
@@ -340,12 +447,12 @@ function SierpinskiViz({
         className="fixed bottom-4 right-4 flex items-center gap-2 p-3"
         style={{
           backgroundColor: COLORS.panel,
-          border: `3px solid ${COLORS.cyan}`,
-          boxShadow: `0 0 12px ${COLORS.cyan}`,
+          border: `3px solid ${theme.accent}`,
+          boxShadow: `0 0 12px ${theme.accent}`,
         }}
       >
-        <GemIcon type="diamond" color={COLORS.cyan} size={24} />
-        <span style={{ color: COLORS.cyan, fontSize: "10px" }}>{gemCount}</span>
+        <GemIcon type="diamond" color={theme.accent} size={24} />
+        <span style={{ color: theme.accent, fontSize: "10px" }}>{gemCount}</span>
       </div>
     </div>
   )
@@ -358,10 +465,14 @@ function MandelbrotViz({
   onBack,
   gemCount,
   onGemBurst,
+  theme,
+  onThemeChange,
 }: {
   onBack: () => void
   gemCount: number
   onGemBurst: (amount: number) => void
+  theme: P5Theme
+  onThemeChange: (themeId: string) => void
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const p5InstanceRef = useRef<p5Type | null>(null)
@@ -373,6 +484,18 @@ function MandelbrotViz({
   // Refs for p5 access
   const boundsRef = useRef({ xMin: -2.5, xMax: 1.0, yMin: -1.25, yMax: 1.25 })
   const rowProgressRef = useRef(0)
+  const themeRef = useRef(theme)
+
+  // Update theme ref when theme changes - triggers re-render
+  useEffect(() => {
+    themeRef.current = theme
+    // Reset and re-render with new theme
+    if (p5InstanceRef.current) {
+      rowProgressRef.current = 0
+      p5InstanceRef.current.background(0)
+      p5InstanceRef.current.loop()
+    }
+  }, [theme])
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -416,9 +539,10 @@ function MandelbrotViz({
               if (iter === MAX_ITER) {
                 p.stroke(0)
               } else {
-                const hue = p.map(iter, 0, MAX_ITER, 0, 360)
-                const bri = p.map(iter, 0, MAX_ITER, 20, 100)
-                p.stroke(hue, 90, bri)
+                const t = themeRef.current
+                const hue = p.map(iter, 0, MAX_ITER, t.hueMin, t.hueMax) % 360
+                const bri = p.map(iter, 0, MAX_ITER, t.brightnessMin, t.brightnessMax)
+                p.stroke(hue, t.saturation, bri)
               }
               p.point(px, py)
             }
@@ -520,10 +644,13 @@ function MandelbrotViz({
       {/* Title bar */}
       <div
         className="w-full px-4 py-3 flex justify-between items-center mt-12"
-        style={{ backgroundColor: COLORS.panel, borderBottom: `2px solid ${COLORS.red}` }}
+        style={{ backgroundColor: COLORS.panel, borderBottom: `2px solid ${theme.accent}` }}
       >
-        <span style={{ color: COLORS.red, fontSize: "10px" }}>{"◈ MANDELBROT SET"}</span>
-        <span style={{ color: COLORS.dimtext, fontSize: "8px" }}>{"CLICK: ZOOM    R: RESET"}</span>
+        <span style={{ color: theme.accent, fontSize: "10px" }}>{"◈ MANDELBROT SET"}</span>
+        <div className="flex items-center gap-4">
+          <span style={{ color: COLORS.dimtext, fontSize: "8px" }}>{"CLICK: ZOOM  R: RESET"}</span>
+          <ThemePicker currentTheme={theme.id} onThemeChange={onThemeChange} accentColor={theme.accent} />
+        </div>
       </div>
 
       {/* Canvas container */}
@@ -532,8 +659,8 @@ function MandelbrotViz({
           <div
             ref={containerRef}
             style={{
-              border: `3px solid ${COLORS.red}`,
-              boxShadow: `0 0 12px ${COLORS.red}, inset 0 0 6px rgba(255, 34, 68, 0.1)`,
+              border: `3px solid ${theme.accent}`,
+              boxShadow: `0 0 12px ${theme.accent}, inset 0 0 6px ${theme.accent}22`,
             }}
           />
 
@@ -542,11 +669,11 @@ function MandelbrotViz({
             <div
               className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2"
               style={{
-                color: COLORS.red,
+                color: theme.accent,
                 fontSize: "12px",
                 backgroundColor: COLORS.panel,
-                border: `2px solid ${COLORS.red}`,
-                boxShadow: `0 0 20px ${COLORS.red}`,
+                border: `2px solid ${theme.accent}`,
+                boxShadow: `0 0 20px ${theme.accent}`,
                 opacity: notification.opacity,
                 transition: "opacity 0.03s linear",
               }}
@@ -561,7 +688,7 @@ function MandelbrotViz({
           className="mt-4 p-4 grid grid-cols-4 gap-6"
           style={{
             backgroundColor: COLORS.panel,
-            borderTop: `3px solid ${COLORS.red}`,
+            borderTop: `3px solid ${theme.accent}`,
           }}
         >
           <div className="text-center">
@@ -595,12 +722,12 @@ function MandelbrotViz({
         className="fixed bottom-4 right-4 flex items-center gap-2 p-3"
         style={{
           backgroundColor: COLORS.panel,
-          border: `3px solid ${COLORS.red}`,
-          boxShadow: `0 0 12px ${COLORS.red}`,
+          border: `3px solid ${theme.accent}`,
+          boxShadow: `0 0 12px ${theme.accent}`,
         }}
       >
-        <GemIcon type="ruby" color={COLORS.red} size={24} />
-        <span style={{ color: COLORS.red, fontSize: "10px" }}>{gemCount}</span>
+        <GemIcon type="ruby" color={theme.accent} size={24} />
+        <span style={{ color: theme.accent, fontSize: "10px" }}>{gemCount}</span>
       </div>
     </div>
   )
@@ -821,6 +948,9 @@ export default function GemHub() {
     topaz: 0,
     amethyst: 0,
   })
+  const [currentThemeId, setCurrentThemeId] = useState("neon")
+  
+  const currentTheme = P5_THEMES.find((t) => t.id === currentThemeId) || P5_THEMES[0]
 
   // Auto-increment gem counts
   useEffect(() => {
@@ -869,6 +999,8 @@ export default function GemHub() {
             onBack={() => setActiveViz(null)}
             gemCount={gemCounts[gemKey]}
             onGemBurst={(amount) => handleGemBurst(gemKey, amount)}
+            theme={currentTheme}
+            onThemeChange={setCurrentThemeId}
           />
         </>
       )
@@ -883,6 +1015,8 @@ export default function GemHub() {
             onBack={() => setActiveViz(null)}
             gemCount={gemCounts[gemKey]}
             onGemBurst={(amount) => handleGemBurst(gemKey, amount)}
+            theme={currentTheme}
+            onThemeChange={setCurrentThemeId}
           />
         </>
       )
