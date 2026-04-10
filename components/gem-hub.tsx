@@ -352,6 +352,261 @@ function SierpinskiViz({
 }
 
 // ─────────────────────────────────────────
+// MANDELBROT VISUALIZATION - using p5.js
+// ─────────────────────────────────────────
+function MandelbrotViz({
+  onBack,
+  gemCount,
+  onGemBurst,
+}: {
+  onBack: () => void
+  gemCount: number
+  onGemBurst: (amount: number) => void
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const p5InstanceRef = useRef<p5Type | null>(null)
+  const [progress, setProgress] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [center, setCenter] = useState({ x: -0.75, y: 0 })
+  const [notification, setNotification] = useState<{ text: string; opacity: number } | null>(null)
+
+  // Refs for p5 access
+  const boundsRef = useRef({ xMin: -2.5, xMax: 1.0, yMin: -1.25, yMax: 1.25 })
+  const rowProgressRef = useRef(0)
+
+  useEffect(() => {
+    if (!containerRef.current) return
+
+    const initP5 = async () => {
+      const p5 = (await import("p5")).default
+
+      const sketch = (p: p5Type) => {
+        const MAX_ITER = 100
+        const ROWS_PER_FRAME = 10
+
+        const mandelbrot = (cx: number, cy: number): number => {
+          let x = 0, y = 0, iter = 0
+          while (x * x + y * y <= 4 && iter < MAX_ITER) {
+            const xTemp = x * x - y * y + cx
+            y = 2 * x * y + cy
+            x = xTemp
+            iter++
+          }
+          return iter
+        }
+
+        p.setup = () => {
+          p.createCanvas(800, 600)
+          p.colorMode(p.HSB, 360, 100, 100)
+          p.background(0)
+          rowProgressRef.current = 0
+        }
+
+        p.draw = () => {
+          const { xMin, xMax, yMin, yMax } = boundsRef.current
+
+          for (let i = 0; i < ROWS_PER_FRAME && rowProgressRef.current < p.height; i++) {
+            const py = rowProgressRef.current
+
+            for (let px = 0; px < p.width; px++) {
+              const cx = p.map(px, 0, p.width, xMin, xMax)
+              const cy = p.map(py, 0, p.height, yMin, yMax)
+              const iter = mandelbrot(cx, cy)
+
+              if (iter === MAX_ITER) {
+                p.stroke(0)
+              } else {
+                const hue = p.map(iter, 0, MAX_ITER, 0, 360)
+                const bri = p.map(iter, 0, MAX_ITER, 20, 100)
+                p.stroke(hue, 90, bri)
+              }
+              p.point(px, py)
+            }
+
+            rowProgressRef.current++
+          }
+
+          const progressPercent = Math.floor((rowProgressRef.current / p.height) * 100)
+          setProgress(progressPercent)
+
+          // Render complete
+          if (rowProgressRef.current >= p.height) {
+            p.noLoop()
+            const burst = Math.floor(p.random(15, 40))
+            onGemBurst(burst)
+            setNotification({ text: `✦ +${burst} GEMS!`, opacity: 1 })
+          }
+        }
+
+        p.mousePressed = () => {
+          if (p.mouseX < 0 || p.mouseX > p.width || p.mouseY < 0 || p.mouseY > p.height) return
+
+          const { xMin, xMax, yMin, yMax } = boundsRef.current
+          const cxCenter = p.map(p.mouseX, 0, p.width, xMin, xMax)
+          const cyCenter = p.map(p.mouseY, 0, p.height, yMin, yMax)
+
+          const zoomFactor = 0.4
+          const newWidth = (xMax - xMin) * zoomFactor
+          const newHeight = (yMax - yMin) * zoomFactor
+
+          boundsRef.current = {
+            xMin: cxCenter - newWidth / 2,
+            xMax: cxCenter + newWidth / 2,
+            yMin: cyCenter - newHeight / 2,
+            yMax: cyCenter + newHeight / 2,
+          }
+
+          const newZoom = 3.5 / newWidth
+          setZoom(newZoom)
+          setCenter({ x: cxCenter, y: cyCenter })
+
+          rowProgressRef.current = 0
+          p.background(0)
+          p.loop()
+
+          const burst = Math.floor(p.random(5, 15))
+          onGemBurst(burst)
+          setNotification({ text: `✦ ZOOM +${burst}`, opacity: 1 })
+        }
+
+        p.keyPressed = () => {
+          if (p.key === "r" || p.key === "R") {
+            boundsRef.current = { xMin: -2.5, xMax: 1.0, yMin: -1.25, yMax: 1.25 }
+            setZoom(1)
+            setCenter({ x: -0.75, y: 0 })
+            rowProgressRef.current = 0
+            p.background(0)
+            p.loop()
+          }
+        }
+      }
+
+      p5InstanceRef.current = new p5(sketch, containerRef.current!)
+    }
+
+    initP5()
+
+    return () => {
+      if (p5InstanceRef.current) {
+        p5InstanceRef.current.remove()
+        p5InstanceRef.current = null
+      }
+    }
+  }, [onGemBurst])
+
+  // Fade out notification
+  useEffect(() => {
+    if (!notification) return
+
+    const fadeInterval = setInterval(() => {
+      setNotification((prev) => {
+        if (!prev) return null
+        const newOpacity = prev.opacity - 0.02
+        if (newOpacity <= 0) {
+          clearInterval(fadeInterval)
+          return null
+        }
+        return { ...prev, opacity: newOpacity }
+      })
+    }, 30)
+
+    return () => clearInterval(fadeInterval)
+  }, [notification?.text])
+
+  return (
+    <div className="min-h-screen flex flex-col" style={{ backgroundColor: COLORS.bg }}>
+      <BackButton onClick={onBack} />
+
+      {/* Title bar */}
+      <div
+        className="w-full px-4 py-3 flex justify-between items-center mt-12"
+        style={{ backgroundColor: COLORS.panel, borderBottom: `2px solid ${COLORS.red}` }}
+      >
+        <span style={{ color: COLORS.red, fontSize: "10px" }}>{"◈ MANDELBROT SET"}</span>
+        <span style={{ color: COLORS.dimtext, fontSize: "8px" }}>{"CLICK: ZOOM    R: RESET"}</span>
+      </div>
+
+      {/* Canvas container */}
+      <div className="flex-1 flex flex-col items-center justify-center p-4">
+        <div className="relative">
+          <div
+            ref={containerRef}
+            style={{
+              border: `3px solid ${COLORS.red}`,
+              boxShadow: `0 0 12px ${COLORS.red}, inset 0 0 6px rgba(255, 34, 68, 0.1)`,
+            }}
+          />
+
+          {/* Notification */}
+          {notification && (
+            <div
+              className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2"
+              style={{
+                color: COLORS.red,
+                fontSize: "12px",
+                backgroundColor: COLORS.panel,
+                border: `2px solid ${COLORS.red}`,
+                boxShadow: `0 0 20px ${COLORS.red}`,
+                opacity: notification.opacity,
+                transition: "opacity 0.03s linear",
+              }}
+            >
+              {notification.text}
+            </div>
+          )}
+        </div>
+
+        {/* Stats panel */}
+        <div
+          className="mt-4 p-4 grid grid-cols-4 gap-6"
+          style={{
+            backgroundColor: COLORS.panel,
+            borderTop: `3px solid ${COLORS.red}`,
+          }}
+        >
+          <div className="text-center">
+            <div style={{ color: COLORS.dimtext, fontSize: "8px" }}>MAX ITER:</div>
+            <div style={{ color: COLORS.white, fontSize: "12px" }}>100</div>
+          </div>
+          <div className="text-center">
+            <div style={{ color: COLORS.dimtext, fontSize: "8px" }}>ZOOM:</div>
+            <div style={{ color: COLORS.white, fontSize: "12px" }}>{zoom.toFixed(2)}x</div>
+          </div>
+          <div className="text-center">
+            <div style={{ color: COLORS.dimtext, fontSize: "8px" }}>PROGRESS:</div>
+            <div style={{ color: COLORS.white, fontSize: "12px" }}>{progress}%</div>
+          </div>
+          <div className="text-center">
+            <div style={{ color: COLORS.dimtext, fontSize: "8px" }}>CENTER:</div>
+            <div style={{ color: COLORS.white, fontSize: "10px" }}>
+              {center.x.toFixed(4)} {center.y >= 0 ? "+" : ""}{center.y.toFixed(4)}i
+            </div>
+          </div>
+        </div>
+
+        {/* Controls legend */}
+        <div className="mt-2" style={{ color: COLORS.dimtext, fontSize: "7px" }}>
+          CLICK: ZOOM IN    R: RESET VIEW
+        </div>
+      </div>
+
+      {/* Gem counter */}
+      <div
+        className="fixed bottom-4 right-4 flex items-center gap-2 p-3"
+        style={{
+          backgroundColor: COLORS.panel,
+          border: `3px solid ${COLORS.red}`,
+          boxShadow: `0 0 12px ${COLORS.red}`,
+        }}
+      >
+        <GemIcon type="ruby" color={COLORS.red} size={24} />
+        <span style={{ color: COLORS.red, fontSize: "10px" }}>{gemCount}</span>
+      </div>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────
 // COMING SOON STUB VISUALIZATION
 // ─────────────────────────────────────────
 function ComingSoonViz({
@@ -431,7 +686,7 @@ const VISUALIZATIONS: VisualizationConfig[] = [
     color: COLORS.red,
     label: "MANDELBROT",
     subtitle: "CHAOS",
-    unlocked: false,
+    unlocked: true,
   },
   {
     id: "lissajous",
@@ -605,12 +860,26 @@ export default function GemHub() {
 
     const gemKey = vizConfig.gem.toLowerCase()
 
-    // Sierpinski is unlocked - render real component
+    // Sierpinski - render real component
     if (vizConfig.id === "sierpinski") {
       return (
         <>
           <CRTOverlay />
           <SierpinskiViz
+            onBack={() => setActiveViz(null)}
+            gemCount={gemCounts[gemKey]}
+            onGemBurst={(amount) => handleGemBurst(gemKey, amount)}
+          />
+        </>
+      )
+    }
+
+    // Mandelbrot - render real component
+    if (vizConfig.id === "mandelbrot") {
+      return (
+        <>
+          <CRTOverlay />
+          <MandelbrotViz
             onBack={() => setActiveViz(null)}
             gemCount={gemCounts[gemKey]}
             onGemBurst={(amount) => handleGemBurst(gemKey, amount)}
