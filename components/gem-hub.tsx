@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef, useCallback } from "react"
+import type p5Type from "p5"
 
 // Color palette
 const COLORS = {
@@ -15,15 +16,6 @@ const COLORS = {
   dimtext: "#444444",
   white: "#FFFFFF",
 }
-
-// Gem data
-const GEMS = [
-  { id: "diamond", name: "SIERPINSKI", subtitle: "FRACTAL", color: COLORS.cyan, route: "sierpinski" },
-  { id: "ruby", name: "MANDELBROT", subtitle: "CHAOS", color: COLORS.red, route: "mandelbrot" },
-  { id: "emerald", name: "LISSAJOUS", subtitle: "WAVES", color: COLORS.green, route: "lissajous" },
-  { id: "topaz", name: "LORENZ", subtitle: "ATTRACTOR", color: COLORS.yellow, route: "lorenz" },
-  { id: "amethyst", name: "FOURIER", subtitle: "SERIES", color: COLORS.purple, route: "fourier" },
-]
 
 // Pixel art gem icons as SVG
 function GemIcon({ type, color, size = 48 }: { type: string; color: string; size?: number }) {
@@ -127,6 +119,350 @@ function CRTOverlay() {
   )
 }
 
+// Back button component
+function BackButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="absolute top-4 left-4 px-3 py-2 cursor-pointer transition-all hover:opacity-80 z-10"
+      style={{ color: COLORS.cyan, fontSize: "8px" }}
+    >
+      {"◀ BACK"}
+    </button>
+  )
+}
+
+// Utility: hex to rgb
+function hexToRgb(hex: string): string {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
+  if (result) {
+    return `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}`
+  }
+  return "255, 255, 255"
+}
+
+// ─────────────────────────────────────────
+// SIERPINSKI VISUALIZATION - using p5.js
+// ─────────────────────────────────────────
+function SierpinskiViz({
+  onBack,
+  gemCount,
+  onGemBurst,
+}: {
+  onBack: () => void
+  gemCount: number
+  onGemBurst: (amount: number) => void
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const p5InstanceRef = useRef<p5Type | null>(null)
+  const [depth, setDepth] = useState(7)
+  const [frameCount, setFrameCount] = useState(0)
+  const [notification, setNotification] = useState<{ text: string; opacity: number } | null>(null)
+  const depthRef = useRef(depth)
+
+  const triangleCount = Math.pow(3, depth)
+
+  // Update ref when depth changes
+  useEffect(() => {
+    depthRef.current = depth
+  }, [depth])
+
+  // Initialize p5.js sketch
+  useEffect(() => {
+    if (!containerRef.current) return
+
+    const initP5 = async () => {
+      const p5 = (await import("p5")).default
+
+      const sketch = (p: p5Type) => {
+        p.setup = () => {
+          p.createCanvas(800, 600)
+          p.background(0)
+          p.colorMode(p.HSB, 360, 100, 100)
+          p.noLoop()
+        }
+
+        p.draw = () => {
+          p.background(0)
+          const a = p.createVector(p.width / 2, 20)
+          const b = p.createVector(20, p.height - 20)
+          const c = p.createVector(p.width - 20, p.height - 20)
+          sierpinski(p, a, b, c, depthRef.current)
+          setFrameCount((f) => f + 1)
+        }
+
+        const sierpinski = (
+          p: p5Type,
+          a: p5Type.Vector,
+          b: p5Type.Vector,
+          c: p5Type.Vector,
+          n: number
+        ) => {
+          if (n === 0) {
+            const hue = p.map(a.y, 0, p.height, 200, 320)
+            p.fill(hue, 80, 95)
+            p.noStroke()
+            p.triangle(a.x, a.y, b.x, b.y, c.x, c.y)
+            return
+          }
+          const ab = p5.Vector.lerp(a, b, 0.5)
+          const bc = p5.Vector.lerp(b, c, 0.5)
+          const ac = p5.Vector.lerp(a, c, 0.5)
+          sierpinski(p, a, ab, ac, n - 1)
+          sierpinski(p, ab, b, bc, n - 1)
+          sierpinski(p, ac, bc, c, n - 1)
+        }
+
+        p.keyPressed = () => {
+          if (p.keyCode === p.UP_ARROW && depthRef.current < 9) {
+            const newDepth = depthRef.current + 1
+            depthRef.current = newDepth
+            setDepth(newDepth)
+            p.redraw()
+            
+            const burst = Math.floor(p.random(10, 26))
+            onGemBurst(burst)
+            setNotification({ text: `✦ +${burst} GEMS!`, opacity: 1 })
+          }
+          if (p.keyCode === p.DOWN_ARROW && depthRef.current > 1) {
+            const newDepth = depthRef.current - 1
+            depthRef.current = newDepth
+            setDepth(newDepth)
+            p.redraw()
+            
+            const burst = Math.floor(p.random(10, 26))
+            onGemBurst(burst)
+            setNotification({ text: `✦ +${burst} GEMS!`, opacity: 1 })
+          }
+        }
+      }
+
+      p5InstanceRef.current = new p5(sketch, containerRef.current!)
+    }
+
+    initP5()
+
+    return () => {
+      if (p5InstanceRef.current) {
+        p5InstanceRef.current.remove()
+        p5InstanceRef.current = null
+      }
+    }
+  }, [onGemBurst])
+
+  // Fade out notification
+  useEffect(() => {
+    if (!notification) return
+    
+    const fadeInterval = setInterval(() => {
+      setNotification((prev) => {
+        if (!prev) return null
+        const newOpacity = prev.opacity - 0.02
+        if (newOpacity <= 0) {
+          clearInterval(fadeInterval)
+          return null
+        }
+        return { ...prev, opacity: newOpacity }
+      })
+    }, 30)
+
+    return () => clearInterval(fadeInterval)
+  }, [notification?.text])
+
+  return (
+    <div className="min-h-screen flex flex-col" style={{ backgroundColor: COLORS.bg }}>
+      <BackButton onClick={onBack} />
+
+      {/* Title bar */}
+      <div
+        className="w-full px-4 py-3 flex justify-between items-center mt-12"
+        style={{ backgroundColor: COLORS.panel, borderBottom: `2px solid ${COLORS.cyan}` }}
+      >
+        <span style={{ color: COLORS.cyan, fontSize: "10px" }}>{"◈ SIERPINSKI'S TRIANGLE"}</span>
+        <span style={{ color: COLORS.dimtext, fontSize: "8px" }}>{"↑↓ CHANGE DEPTH"}</span>
+      </div>
+
+      {/* Canvas container */}
+      <div className="flex-1 flex flex-col items-center justify-center p-4">
+        <div className="relative">
+          <div
+            ref={containerRef}
+            style={{
+              border: `3px solid ${COLORS.cyan}`,
+              boxShadow: `0 0 12px ${COLORS.cyan}, inset 0 0 6px rgba(0, 255, 255, 0.1)`,
+            }}
+          />
+
+          {/* Notification */}
+          {notification && (
+            <div
+              className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2"
+              style={{
+                color: COLORS.cyan,
+                fontSize: "12px",
+                backgroundColor: COLORS.panel,
+                border: `2px solid ${COLORS.cyan}`,
+                boxShadow: `0 0 20px ${COLORS.cyan}`,
+                opacity: notification.opacity,
+                transition: "opacity 0.03s linear",
+              }}
+            >
+              {notification.text}
+            </div>
+          )}
+        </div>
+
+        {/* Stats panel */}
+        <div
+          className="mt-4 p-4 grid grid-cols-3 gap-8"
+          style={{
+            backgroundColor: COLORS.panel,
+            borderTop: `3px solid ${COLORS.cyan}`,
+          }}
+        >
+          <div className="text-center">
+            <div style={{ color: COLORS.dimtext, fontSize: "8px" }}>DEPTH:</div>
+            <div style={{ color: COLORS.white, fontSize: "12px" }}>{depth}</div>
+          </div>
+          <div className="text-center">
+            <div style={{ color: COLORS.dimtext, fontSize: "8px" }}>TRIANGLES:</div>
+            <div style={{ color: COLORS.white, fontSize: "12px" }}>{triangleCount}</div>
+          </div>
+          <div className="text-center">
+            <div style={{ color: COLORS.dimtext, fontSize: "8px" }}>ITERATIONS:</div>
+            <div style={{ color: COLORS.white, fontSize: "12px" }}>{frameCount}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Gem counter */}
+      <div
+        className="fixed bottom-4 right-4 flex items-center gap-2 p-3"
+        style={{
+          backgroundColor: COLORS.panel,
+          border: `3px solid ${COLORS.cyan}`,
+          boxShadow: `0 0 12px ${COLORS.cyan}`,
+        }}
+      >
+        <GemIcon type="diamond" color={COLORS.cyan} size={24} />
+        <span style={{ color: COLORS.cyan, fontSize: "10px" }}>{gemCount}</span>
+      </div>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────
+// COMING SOON STUB VISUALIZATION
+// ─────────────────────────────────────────
+function ComingSoonViz({
+  vizConfig,
+  onBack,
+  gemCount,
+}: {
+  vizConfig: VisualizationConfig
+  onBack: () => void
+  gemCount: number
+}) {
+  const [visible, setVisible] = useState(true)
+
+  useEffect(() => {
+    const interval = setInterval(() => setVisible((v) => !v), 500)
+    return () => clearInterval(interval)
+  }, [])
+
+  return (
+    <div
+      className="min-h-screen flex flex-col items-center justify-center"
+      style={{ backgroundColor: COLORS.bg }}
+    >
+      <BackButton onClick={onBack} />
+
+      <GemIcon type={vizConfig.gem.toLowerCase()} color={vizConfig.color} size={96} />
+      <h1 className="mt-6" style={{ color: vizConfig.color, fontSize: "16px" }}>
+        {vizConfig.label}
+      </h1>
+      <p className="mt-2" style={{ color: COLORS.dimtext, fontSize: "8px" }}>
+        {vizConfig.subtitle}
+      </p>
+      <p className="mt-8" style={{ color: visible ? vizConfig.color : COLORS.dimtext, fontSize: "10px" }}>
+        LOADING...
+      </p>
+
+      {/* Gem counter */}
+      <div
+        className="fixed bottom-4 right-4 flex items-center gap-2 p-3"
+        style={{
+          backgroundColor: COLORS.panel,
+          border: `3px solid ${vizConfig.color}`,
+          boxShadow: `0 0 12px ${vizConfig.color}`,
+        }}
+      >
+        <GemIcon type={vizConfig.gem.toLowerCase()} color={vizConfig.color} size={24} />
+        <span style={{ color: vizConfig.color, fontSize: "10px" }}>{gemCount}</span>
+      </div>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────
+// VISUALIZATION CONFIG ARRAY
+// ─────────────────────────────────────────
+interface VisualizationConfig {
+  id: string
+  gem: string
+  color: string
+  label: string
+  subtitle: string
+  unlocked: boolean
+}
+
+const VISUALIZATIONS: VisualizationConfig[] = [
+  {
+    id: "sierpinski",
+    gem: "DIAMOND",
+    color: COLORS.cyan,
+    label: "SIERPINSKI",
+    subtitle: "FRACTAL",
+    unlocked: true,
+  },
+  {
+    id: "mandelbrot",
+    gem: "RUBY",
+    color: COLORS.red,
+    label: "MANDELBROT",
+    subtitle: "CHAOS",
+    unlocked: false,
+  },
+  {
+    id: "lissajous",
+    gem: "EMERALD",
+    color: COLORS.green,
+    label: "LISSAJOUS",
+    subtitle: "WAVES",
+    unlocked: false,
+  },
+  {
+    id: "lorenz",
+    gem: "TOPAZ",
+    color: COLORS.yellow,
+    label: "LORENZ",
+    subtitle: "ATTRACTOR",
+    unlocked: false,
+  },
+  {
+    id: "fourier",
+    gem: "AMETHYST",
+    color: COLORS.purple,
+    label: "FOURIER",
+    subtitle: "SERIES",
+    unlocked: false,
+  },
+]
+
+// ─────────────────────────────────────────
+// GEM HUB COMPONENTS
+// ─────────────────────────────────────────
+
 // Header component
 function Header({ totalGems }: { totalGems: number }) {
   return (
@@ -145,11 +481,11 @@ function Header({ totalGems }: { totalGems: number }) {
 
 // Gem Card component
 function GemCard({
-  gem,
+  viz,
   count,
   onClick,
 }: {
-  gem: (typeof GEMS)[0]
+  viz: VisualizationConfig
   count: number
   onClick: () => void
 }) {
@@ -165,27 +501,27 @@ function GemCard({
         width: "160px",
         height: "200px",
         backgroundColor: COLORS.panel,
-        border: `3px solid ${gem.color}`,
+        border: `3px solid ${viz.color}`,
         boxShadow: isHovered
-          ? `0 0 20px ${gem.color}, inset 0 0 10px rgba(${hexToRgb(gem.color)}, 0.2)`
-          : `0 0 12px ${gem.color}, inset 0 0 6px rgba(${hexToRgb(gem.color)}, 0.1)`,
+          ? `0 0 20px ${viz.color}, inset 0 0 10px rgba(${hexToRgb(viz.color)}, 0.2)`
+          : `0 0 12px ${viz.color}, inset 0 0 6px rgba(${hexToRgb(viz.color)}, 0.1)`,
         transform: isHovered ? "scale(1.05)" : "scale(1)",
       }}
     >
-      <GemIcon type={gem.id} color={gem.color} size={48} />
-      <span className="mt-3" style={{ color: gem.color, fontSize: "8px" }}>
-        {gem.name}
+      <GemIcon type={viz.gem.toLowerCase()} color={viz.color} size={48} />
+      <span className="mt-3" style={{ color: viz.color, fontSize: "8px" }}>
+        {viz.label}
       </span>
       <span className="mt-1" style={{ color: COLORS.dimtext, fontSize: "6px" }}>
-        {gem.subtitle}
+        {viz.subtitle}
       </span>
       <span
         className="mt-3 px-2 py-1"
         style={{
           color: COLORS.white,
-          backgroundColor: gem.color + "33",
+          backgroundColor: viz.color + "33",
           fontSize: "8px",
-          border: `1px solid ${gem.color}`,
+          border: `1px solid ${viz.color}`,
         }}
       >
         {count}
@@ -218,277 +554,11 @@ function StatusBar() {
   )
 }
 
-// Back button component
-function BackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className="absolute top-4 left-4 px-3 py-2 cursor-pointer transition-all hover:opacity-80"
-      style={{ color: COLORS.cyan, fontSize: "8px" }}
-    >
-      {"◀ BACK"}
-    </button>
-  )
-}
-
-// Sierpinski visualization
-function SierpinskiViz({
-  onBack,
-  gemCount,
-  onGemBurst,
-}: {
-  onBack: () => void
-  gemCount: number
-  onGemBurst: (amount: number) => void
-}) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [depth, setDepth] = useState(7)
-  const [frameCount, setFrameCount] = useState(0)
-  const [notification, setNotification] = useState<string | null>(null)
-
-  const triangleCount = Math.pow(3, depth)
-
-  // Draw Sierpinski triangle
-  const drawSierpinski = useCallback(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-
-    const ctx = canvas.getContext("2d")
-    if (!ctx) return
-
-    const width = canvas.width
-    const height = canvas.height
-
-    ctx.fillStyle = COLORS.bg
-    ctx.fillRect(0, 0, width, height)
-
-    const drawTriangle = (
-      ax: number,
-      ay: number,
-      bx: number,
-      by: number,
-      cx: number,
-      cy: number,
-      n: number
-    ) => {
-      if (n === 0) {
-        // Color based on y position (top: purple 280, bottom: magenta 320)
-        const avgY = (ay + by + cy) / 3
-        const hue = 200 + (avgY / height) * 120
-
-        ctx.fillStyle = `hsl(${hue}, 100%, 50%)`
-        ctx.beginPath()
-        ctx.moveTo(ax, ay)
-        ctx.lineTo(bx, by)
-        ctx.lineTo(cx, cy)
-        ctx.closePath()
-        ctx.fill()
-        return
-      }
-
-      const abx = (ax + bx) / 2
-      const aby = (ay + by) / 2
-      const bcx = (bx + cx) / 2
-      const bcy = (by + cy) / 2
-      const acx = (ax + cx) / 2
-      const acy = (ay + cy) / 2
-
-      drawTriangle(ax, ay, abx, aby, acx, acy, n - 1)
-      drawTriangle(abx, aby, bx, by, bcx, bcy, n - 1)
-      drawTriangle(acx, acy, bcx, bcy, cx, cy, n - 1)
-    }
-
-    // Main triangle vertices
-    const padding = 40
-    const topX = width / 2
-    const topY = padding
-    const leftX = padding
-    const leftY = height - padding
-    const rightX = width - padding
-    const rightY = height - padding
-
-    drawTriangle(topX, topY, leftX, leftY, rightX, rightY, depth)
-
-    setFrameCount((f) => f + 1)
-  }, [depth])
-
-  useEffect(() => {
-    drawSierpinski()
-  }, [drawSierpinski])
-
-  // Keyboard controls
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowUp" && depth < 9) {
-        setDepth((d) => d + 1)
-        const burst = Math.floor(Math.random() * 16) + 10
-        onGemBurst(burst)
-        setNotification(`✦ +${burst} GEMS!`)
-        setTimeout(() => setNotification(null), 1500)
-      } else if (e.key === "ArrowDown" && depth > 1) {
-        setDepth((d) => d - 1)
-        const burst = Math.floor(Math.random() * 16) + 10
-        onGemBurst(burst)
-        setNotification(`✦ +${burst} GEMS!`)
-        setTimeout(() => setNotification(null), 1500)
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [depth, onGemBurst])
-
-  return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: COLORS.bg }}>
-      <BackButton onClick={onBack} />
-
-      {/* Title bar */}
-      <div
-        className="w-full px-4 py-3 flex justify-between items-center mt-12"
-        style={{ backgroundColor: COLORS.panel, borderBottom: `2px solid ${COLORS.cyan}` }}
-      >
-        <span style={{ color: COLORS.cyan, fontSize: "10px" }}>{"◈ SIERPINSKI'S TRIANGLE"}</span>
-        <span style={{ color: COLORS.dimtext, fontSize: "8px" }}>{"↑↓ CHANGE DEPTH"}</span>
-      </div>
-
-      {/* Canvas container */}
-      <div className="flex-1 flex flex-col items-center justify-center p-4">
-        <div className="relative">
-          <canvas
-            ref={canvasRef}
-            width={800}
-            height={600}
-            style={{
-              border: `3px solid ${COLORS.cyan}`,
-              boxShadow: `0 0 12px ${COLORS.cyan}, inset 0 0 6px rgba(0, 255, 255, 0.1)`,
-              maxWidth: "100%",
-              height: "auto",
-            }}
-          />
-
-          {/* Notification */}
-          {notification && (
-            <div
-              className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 animate-pulse"
-              style={{
-                color: COLORS.cyan,
-                fontSize: "12px",
-                backgroundColor: COLORS.panel,
-                border: `2px solid ${COLORS.cyan}`,
-                boxShadow: `0 0 20px ${COLORS.cyan}`,
-              }}
-            >
-              {notification}
-            </div>
-          )}
-        </div>
-
-        {/* Stats panel */}
-        <div
-          className="mt-4 p-4 grid grid-cols-3 gap-8"
-          style={{
-            backgroundColor: COLORS.panel,
-            border: `3px solid ${COLORS.magenta}`,
-            boxShadow: `0 0 12px ${COLORS.magenta}`,
-          }}
-        >
-          <div className="text-center">
-            <div style={{ color: COLORS.dimtext, fontSize: "6px" }}>DEPTH</div>
-            <div style={{ color: COLORS.white, fontSize: "12px" }}>{depth}</div>
-          </div>
-          <div className="text-center">
-            <div style={{ color: COLORS.dimtext, fontSize: "6px" }}>TRIANGLES</div>
-            <div style={{ color: COLORS.white, fontSize: "12px" }}>{triangleCount}</div>
-          </div>
-          <div className="text-center">
-            <div style={{ color: COLORS.dimtext, fontSize: "6px" }}>ITERATIONS</div>
-            <div style={{ color: COLORS.white, fontSize: "12px" }}>{frameCount}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Gem counter */}
-      <div
-        className="fixed bottom-4 right-4 flex items-center gap-2 p-3"
-        style={{
-          backgroundColor: COLORS.panel,
-          border: `3px solid ${COLORS.cyan}`,
-          boxShadow: `0 0 12px ${COLORS.cyan}`,
-        }}
-      >
-        <GemIcon type="diamond" color={COLORS.cyan} size={24} />
-        <span style={{ color: COLORS.cyan, fontSize: "10px" }}>{gemCount}</span>
-      </div>
-    </div>
-  )
-}
-
-// Coming Soon placeholder
-function ComingSoon({
-  gem,
-  onBack,
-  gemCount,
-}: {
-  gem: (typeof GEMS)[0]
-  onBack: () => void
-  gemCount: number
-}) {
-  const [visible, setVisible] = useState(true)
-
-  useEffect(() => {
-    const interval = setInterval(() => setVisible((v) => !v), 500)
-    return () => clearInterval(interval)
-  }, [])
-
-  return (
-    <div
-      className="min-h-screen flex flex-col items-center justify-center"
-      style={{ backgroundColor: COLORS.bg }}
-    >
-      <BackButton onClick={onBack} />
-
-      <GemIcon type={gem.id} color={gem.color} size={96} />
-      <h1 className="mt-6" style={{ color: gem.color, fontSize: "16px" }}>
-        {gem.name}
-      </h1>
-      <p className="mt-2" style={{ color: COLORS.dimtext, fontSize: "8px" }}>
-        {gem.subtitle}
-      </p>
-      <p className="mt-8" style={{ color: visible ? COLORS.white : COLORS.dimtext, fontSize: "10px" }}>
-        LOADING...
-      </p>
-      <p className="mt-4" style={{ color: COLORS.yellow, fontSize: "8px" }}>
-        COMING SOON
-      </p>
-
-      {/* Gem counter */}
-      <div
-        className="fixed bottom-4 right-4 flex items-center gap-2 p-3"
-        style={{
-          backgroundColor: COLORS.panel,
-          border: `3px solid ${gem.color}`,
-          boxShadow: `0 0 12px ${gem.color}`,
-        }}
-      >
-        <GemIcon type={gem.id} color={gem.color} size={24} />
-        <span style={{ color: gem.color, fontSize: "10px" }}>{gemCount}</span>
-      </div>
-    </div>
-  )
-}
-
-// Utility: hex to rgb
-function hexToRgb(hex: string): string {
-  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
-  if (result) {
-    return `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}`
-  }
-  return "255, 255, 255"
-}
-
-// Main GemHub component
+// ─────────────────────────────────────────
+// MAIN GEM HUB COMPONENT
+// ─────────────────────────────────────────
 export default function GemHub() {
-  const [screen, setScreen] = useState<string>("hub")
+  const [activeViz, setActiveViz] = useState<string | null>(null)
   const [gemCounts, setGemCounts] = useState<Record<string, number>>({
     diamond: 0,
     ruby: 0,
@@ -501,13 +571,14 @@ export default function GemHub() {
   useEffect(() => {
     const intervals: NodeJS.Timeout[] = []
 
-    GEMS.forEach((gem) => {
+    VISUALIZATIONS.forEach((viz) => {
+      const gemKey = viz.gem.toLowerCase()
       const interval = setInterval(
         () => {
           const increment = Math.floor(Math.random() * 5) + 1
           setGemCounts((prev) => ({
             ...prev,
-            [gem.id]: prev[gem.id] + increment,
+            [gemKey]: prev[gemKey] + increment,
           }))
         },
         2000 + Math.random() * 2000
@@ -520,33 +591,43 @@ export default function GemHub() {
 
   const totalGems = Object.values(gemCounts).reduce((a, b) => a + b, 0)
 
-  const handleGemBurst = (amount: number) => {
+  const handleGemBurst = (gemKey: string, amount: number) => {
     setGemCounts((prev) => ({
       ...prev,
-      diamond: prev.diamond + amount,
+      [gemKey]: prev[gemKey] + amount,
     }))
   }
 
-  // Render current screen
-  if (screen === "sierpinski") {
-    return (
-      <>
-        <CRTOverlay />
-        <SierpinskiViz
-          onBack={() => setScreen("hub")}
-          gemCount={gemCounts.diamond}
-          onGemBurst={handleGemBurst}
-        />
-      </>
-    )
-  }
+  // Render active visualization
+  if (activeViz) {
+    const vizConfig = VISUALIZATIONS.find((v) => v.id === activeViz)
+    if (!vizConfig) return null
 
-  const selectedGem = GEMS.find((g) => g.route === screen)
-  if (selectedGem) {
+    const gemKey = vizConfig.gem.toLowerCase()
+
+    // Sierpinski is unlocked - render real component
+    if (vizConfig.id === "sierpinski") {
+      return (
+        <>
+          <CRTOverlay />
+          <SierpinskiViz
+            onBack={() => setActiveViz(null)}
+            gemCount={gemCounts[gemKey]}
+            onGemBurst={(amount) => handleGemBurst(gemKey, amount)}
+          />
+        </>
+      )
+    }
+
+    // Other visualizations - coming soon stub
     return (
       <>
         <CRTOverlay />
-        <ComingSoon gem={selectedGem} onBack={() => setScreen("hub")} gemCount={gemCounts[selectedGem.id]} />
+        <ComingSoonViz
+          vizConfig={vizConfig}
+          onBack={() => setActiveViz(null)}
+          gemCount={gemCounts[gemKey]}
+        />
       </>
     )
   }
@@ -561,12 +642,12 @@ export default function GemHub() {
         {/* Gem grid */}
         <main className="flex-1 flex items-center justify-center p-8">
           <div className="flex flex-wrap justify-center gap-6">
-            {GEMS.map((gem) => (
+            {VISUALIZATIONS.map((viz) => (
               <GemCard
-                key={gem.id}
-                gem={gem}
-                count={gemCounts[gem.id]}
-                onClick={() => setScreen(gem.route)}
+                key={viz.id}
+                viz={viz}
+                count={gemCounts[viz.gem.toLowerCase()]}
+                onClick={() => setActiveViz(viz.id)}
               />
             ))}
           </div>
