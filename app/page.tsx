@@ -1,5 +1,5 @@
-import SloscanSketch from "@/components/sloscan-sketch"
+import GemHub from "@/components/gem-hub"
 
-export default function Home() {
-  return <SloscanSketch />
+export default function Page() {
+  return <GemHub />
 }
